@@ -3,6 +3,7 @@
   import 'pdfjs-dist/web/pdf_viewer.css';
   import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
   import type { Book, Note } from '../lib/types';
+  import { theme } from '../lib/theme.svelte';
   import type { NewAnchor, Position } from './types';
   import { offsetsToRange, rangeRects, rangeToOffsets } from './anchors';
 
@@ -31,6 +32,20 @@
   let query = $state('');
   let matches = $state<{ current: number; total: number } | null>(null);
   let selBtn = $state<{ x: number; y: number; anchor: NewAnchor } | null>(null);
+
+  // Darken PDF pages automatically whenever the app is in dark mode, with a
+  // toolbar toggle for books where original colors look better. Changing the
+  // app theme resets any per-session override so pages stay in sync.
+  let darkOverride = $state<boolean | null>(null);
+  const darkPages = $derived(darkOverride ?? theme.isDark);
+  let lastThemeDark = theme.isDark;
+  $effect(() => {
+    if (theme.isDark !== lastThemeDark) {
+      lastThemeDark = theme.isDark;
+      darkOverride = null;
+    }
+  });
+  function toggleDarkPages() { darkOverride = !darkPages; }
 
   // The logical reading position. Layout changes (resize, zoom, pages loading)
   // re-apply it, so the reader stays on the same spot.
@@ -243,12 +258,18 @@
         eventBus.on('updatefindmatchescount', (e: any) => { matches = e.matchesCount; });
         eventBus.on('updatefindcontrolstate', (e: any) => { if (e.matchesCount) matches = e.matchesCount; });
 
+        const assetBase = new URL(__PDFJS_ASSET_BASE__, window.location.origin).href;
         const task = pdfjsLib.getDocument({
           url: `/api/books/${book.id}/file`,
           withCredentials: true,
           rangeChunkSize: 256 * 1024,
           disableAutoFetch: true,
           disableStream: true,
+          wasmUrl: `${assetBase}wasm/`,
+          cMapUrl: `${assetBase}cmaps/`,
+          cMapPacked: true,
+          standardFontDataUrl: `${assetBase}standard_fonts/`,
+          iccUrl: `${assetBase}iccs/`,
         });
         pdfDoc = await task.promise;
         if (destroyed) { pdfDoc.destroy(); return; }
@@ -286,7 +307,7 @@
   });
 </script>
 
-<div class="pdf">
+<div class="pdf" class:dark-pages={darkPages}>
   <div class="tools">
     <form class="pageform" onsubmit={jumpToInput}>
       <input aria-label="Page" inputmode="numeric" bind:value={pageInput} size="4" />
@@ -310,6 +331,21 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
       </button>
     {/if}
+    <span class="sep"></span>
+    <button
+      class="ghost icon"
+      class:on={darkPages}
+      aria-pressed={darkPages}
+      onclick={toggleDarkPages}
+      title={darkPages ? 'Dark PDF pages (click for original colors)' : 'Original PDF colors (click for dark pages)'}
+      aria-label={darkPages ? 'Switch to original PDF colors' : 'Switch to dark PDF pages'}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+        <path d="M14 2v6h6"/>
+        <path d="M15.5 14.5a4 4 0 1 1-4.8-4.8 3.2 3.2 0 0 0 4.8 4.8z" fill={darkPages ? 'currentColor' : 'none'}/>
+      </svg>
+    </button>
   </div>
   <div class="stage">
     <div class="container" bind:this={container} tabindex="-1">
@@ -326,6 +362,7 @@
 <style>
   .pdf { position: relative; height: 100%; display: flex; flex-direction: column; background: var(--viewer-bg); }
   .tools { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--border); background: var(--bg-elev); flex-wrap: wrap; }
+  .tools button.on { background: var(--accent-soft); }
   .pageform { display: flex; align-items: center; gap: 6px; }
   .pageform input { width: 4.5em; text-align: center; padding: 3px 6px; }
   .sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
@@ -337,12 +374,24 @@
   .container { position: absolute; inset: 0; overflow: auto; outline: none; }
   .selbtn { position: absolute; z-index: 20; box-shadow: var(--shadow); }
   :global(.pdfViewer .page) { box-shadow: var(--shadow); }
+  .pdf.dark-pages :global(.pdfViewer) { --page-bg-color: #171717; }
+  .pdf.dark-pages :global(.pdfViewer .canvasWrapper) { filter: invert(0.91) hue-rotate(180deg); }
   :global(.bm-highlights) { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
   :global(.bm-hl) { position: absolute; border-radius: 2px; mix-blend-mode: multiply; }
   :global(.bm-hl-yellow) { background: rgb(255 214 0 / 0.45); }
   :global(.bm-hl-green) { background: rgb(90 200 120 / 0.45); }
   :global(.bm-hl-blue) { background: rgb(80 150 255 / 0.4); }
   :global(.bm-hl-pink) { background: rgb(255 100 170 / 0.4); }
+  .pdf.dark-pages :global(.bm-hl) { mix-blend-mode: screen; }
+  .pdf.dark-pages :global(.bm-hl-yellow) { background: rgb(255 214 0 / 0.34); }
+  .pdf.dark-pages :global(.bm-hl-green) { background: rgb(90 200 120 / 0.34); }
+  .pdf.dark-pages :global(.bm-hl-blue) { background: rgb(80 150 255 / 0.36); }
+  .pdf.dark-pages :global(.bm-hl-pink) { background: rgb(255 100 170 / 0.36); }
+  .pdf.dark-pages :global(.textLayer .highlight) {
+    --highlight-bg-color: rgb(255 214 0 / 0.35);
+    --highlight-selected-bg-color: rgb(80 220 120 / 0.45);
+  }
+  .pdf.dark-pages :global(.textLayer:not(.selectionRendering) ::selection) { background: rgb(122 162 255 / 0.38); }
   :global(.bm-hl.flash) { animation: bm-flash 1.4s ease-out; }
   @keyframes -global-bm-flash { 0%, 40% { outline: 3px solid var(--accent); outline-offset: 2px; } 100% { outline: 3px solid transparent; } }
 </style>
