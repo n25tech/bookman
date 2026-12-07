@@ -23,7 +23,7 @@
   let viewerEl: HTMLDivElement;
   let viewer: any = null;
   let eventBus: any = null;
-  let pdfDoc: any = null;
+  let alive = true;
 
   let fitWidth = $state(true);
   let scalePct = $state(100);
@@ -58,20 +58,24 @@
   }
 
   function computePosition(): Position {
+    if (!viewer?.pagesCount || !container) return anchor;
     const n = viewer.pagesCount;
     const top = container.scrollTop;
     if (top + container.clientHeight >= container.scrollHeight - 2 && top > 0) return { page: n, offset: 1 };
     let lo = 0, hi = n - 1;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if (pageDiv(mid)!.offsetTop <= top + 1) lo = mid; else hi = mid - 1;
+      const d = pageDiv(mid);
+      if (d && d.offsetTop <= top + 1) lo = mid; else hi = mid - 1;
     }
-    const div = pageDiv(lo)!;
+    const div = pageDiv(lo);
+    if (!div) return anchor;
     const offset = (top - div.offsetTop) / Math.max(1, div.offsetHeight);
     return { page: lo + 1, offset: Math.min(1, Math.max(0, offset)) };
   }
 
   function applyAnchor() {
+    if (!alive || !container) return;
     const div = pageDiv(anchor.page - 1);
     if (!div) return;
     container.scrollTop = div.offsetTop + anchor.offset * div.offsetHeight;
@@ -79,9 +83,10 @@
 
   function waitRendered(page: number, timeout = 8000): Promise<void> {
     return new Promise((resolve) => {
+      if (!alive || !viewer || !eventBus) return resolve();
       const pv = viewer.getPageView(page - 1);
       if (pv?.renderingState === 3 /* FINISHED */) return resolve();
-      const done = () => { eventBus.off('pagerendered', on); clearTimeout(t); resolve(); };
+      const done = () => { eventBus?.off('pagerendered', on); clearTimeout(t); resolve(); };
       const on = (e: any) => { if (e.pageNumber === page) done(); };
       const t = setTimeout(done, timeout);
       eventBus.on('pagerendered', on);
@@ -89,28 +94,31 @@
   }
 
   export async function goTo(page: number, offset = 0) {
-    if (!viewer) return;
+    if (!alive || !viewer?.pagesCount) return;
     page = Math.min(Math.max(1, page), viewer.pagesCount);
     restoring = true;
     userScrolled = false;
     anchor = { page, offset };
     applyAnchor();
     await waitRendered(page);
+    if (!alive || !viewer?.pagesCount) return;
     applyAnchor();
     requestAnimationFrame(() => {
+      if (!alive) return;
       restoring = false;
       pageInput = String(page);
       onposition(anchor);
     });
   }
 
-  export function next() { goTo(Math.min(viewer.pagesCount, computePosition().page + 1)); }
+  export function next() { if (viewer?.pagesCount) goTo(Math.min(viewer.pagesCount, computePosition().page + 1)); }
   export function prev() {
+    if (!viewer?.pagesCount) return;
     const p = computePosition();
     goTo(p.offset > 0.05 ? p.page : Math.max(1, p.page - 1));
   }
-  export function pageDown() { container.scrollBy({ top: container.clientHeight * 0.9 }); }
-  export function pageUp() { container.scrollBy({ top: -container.clientHeight * 0.9 }); }
+  export function pageDown() { container?.scrollBy({ top: container.clientHeight * 0.9 }); }
+  export function pageUp() { container?.scrollBy({ top: -container.clientHeight * 0.9 }); }
 
   export function flashNote(note: Note) {
     goTo(note.page, 0).then(() => {
@@ -207,16 +215,18 @@
   }
 
   onMount(() => {
-    let destroyed = false;
+    alive = true;
+    let loadingTask: any = null;
+    let linkService: any = null;
     let ro: ResizeObserver | null = null;
     let raf = 0;
     let lastW = 0, lastH = 0;
 
     const onScroll = () => {
-      if (restoring || raf) return;
+      if (!alive || restoring || raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
-        if (!viewer?.pagesCount || restoring) return;
+        if (!alive || !viewer?.pagesCount || restoring) return;
         anchor = computePosition();
         pageInput = String(anchor.page);
         onposition(anchor);
@@ -230,36 +240,43 @@
         (globalThis as any).pdfjsLib = pdfjsLib;
         pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
         const { EventBus, PDFLinkService, PDFFindController, PDFViewer } = await import('pdfjs-dist/web/pdf_viewer.mjs' as any);
-        if (destroyed) return;
+        if (!alive) return;
 
         eventBus = new EventBus();
-        const linkService = new PDFLinkService({ eventBus });
+        linkService = new PDFLinkService({ eventBus });
         const findController = new PDFFindController({ eventBus, linkService });
         viewer = new PDFViewer({ container, viewer: viewerEl, eventBus, linkService, findController, textLayerMode: 1, removePageBorders: false });
         linkService.setViewer(viewer);
 
         eventBus.on('pagesinit', () => {
+          if (!alive) return;
           viewer.currentScaleValue = 'page-width';
-          goTo(start.page, start.offset).then(() => onready?.());
+          goTo(start.page, start.offset).then(() => { if (alive) onready?.(); });
         });
         eventBus.on('scalechanging', (e: any) => {
+          if (!alive) return;
           scalePct = Math.round(e.scale * 100);
-          requestAnimationFrame(() => { applyAnchor(); requestAnimationFrame(() => { restoring = false; }); });
+          requestAnimationFrame(() => {
+            if (!alive) return;
+            applyAnchor();
+            requestAnimationFrame(() => { if (alive) restoring = false; });
+          });
         });
         // Pages above the anchor get their real size as they load; keep the
         // anchor in place until the reader scrolls by themselves.
         eventBus.on('pagerendered', (e: any) => {
+          if (!alive) return;
           if (!userScrolled && !restoring && e.pageNumber <= anchor.page + 1) applyAnchor();
           // A re-render (zoom, resize) resets the page box and drops our overlay,
           // while the text layer is kept; redraw from it.
           drawHighlights(e.pageNumber);
         });
-        eventBus.on('textlayerrendered', (e: any) => drawHighlights(e.pageNumber));
-        eventBus.on('updatefindmatchescount', (e: any) => { matches = e.matchesCount; });
-        eventBus.on('updatefindcontrolstate', (e: any) => { if (e.matchesCount) matches = e.matchesCount; });
+        eventBus.on('textlayerrendered', (e: any) => { if (alive) drawHighlights(e.pageNumber); });
+        eventBus.on('updatefindmatchescount', (e: any) => { if (alive) matches = e.matchesCount; });
+        eventBus.on('updatefindcontrolstate', (e: any) => { if (alive && e.matchesCount) matches = e.matchesCount; });
 
         const assetBase = new URL(__PDFJS_ASSET_BASE__, window.location.origin).href;
-        const task = pdfjsLib.getDocument({
+        loadingTask = pdfjsLib.getDocument({
           url: `/api/books/${book.id}/file`,
           withCredentials: true,
           rangeChunkSize: 256 * 1024,
@@ -271,11 +288,12 @@
           standardFontDataUrl: `${assetBase}standard_fonts/`,
           iccUrl: `${assetBase}iccs/`,
         });
-        pdfDoc = await task.promise;
-        if (destroyed) { pdfDoc.destroy(); return; }
+        const pdfDoc = await loadingTask.promise;
+        if (!alive) { loadingTask.destroy().catch(() => {}); return; }
         viewer.setDocument(pdfDoc);
         linkService.setDocument(pdfDoc, null);
       } catch (e: any) {
+        if (!alive) return;
         console.error(e);
         onerror?.(e?.message ?? String(e));
       }
@@ -289,20 +307,32 @@
     // phone rotation) and put the reader back on the same spot.
     ro = new ResizeObserver((entries) => {
       const r = entries[0].contentRect;
-      if (!viewer?.pagesCount || (Math.abs(r.width - lastW) < 1 && Math.abs(r.height - lastH) < 1)) return;
+      if (!alive || !viewer?.pagesCount || (Math.abs(r.width - lastW) < 1 && Math.abs(r.height - lastH) < 1)) return;
       lastW = r.width; lastH = r.height;
       restoring = true;
       if (fitWidth) viewer.currentScaleValue = 'page-width';
-      requestAnimationFrame(() => { applyAnchor(); requestAnimationFrame(() => { restoring = false; }); });
+      requestAnimationFrame(() => {
+        if (!alive) return;
+        applyAnchor();
+        requestAnimationFrame(() => { if (alive) restoring = false; });
+      });
     });
     ro.observe(container);
 
     return () => {
-      destroyed = true;
+      alive = false;
+      if (raf) cancelAnimationFrame(raf);
       ro?.disconnect();
+      container?.removeEventListener('scroll', onScroll);
+      for (const ev of ['wheel', 'touchstart', 'keydown', 'mousedown']) container?.removeEventListener(ev, markUser);
       document.removeEventListener('selectionchange', onSelection);
-      viewer?.setDocument(null);
-      pdfDoc?.destroy();
+      try { viewer?.setDocument(null); } catch {}
+      try { linkService?.setDocument(null, null); } catch {}
+      viewer = null;
+      eventBus = null;
+      // In pdfjs-dist v6, destruction lives on PDFDocumentLoadingTask (not PDFDocumentProxy).
+      loadingTask?.destroy?.()?.catch?.(() => {});
+      loadingTask = null;
     };
   });
 </script>
