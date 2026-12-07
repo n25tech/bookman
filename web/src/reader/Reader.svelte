@@ -41,13 +41,17 @@
   const ahead = (a: Position, b: Position) => a.page - 1 + a.offset > b.page - 1 + b.offset + 0.001;
 
   onMount(() => {
+    let destroyed = false;
     (async () => {
       try {
         const [r, n, pending] = await Promise.all([api.book(id), notesOrNone(id), pendingFor(id)]);
+        if (destroyed) return;
         if (r.book.status !== 'ok') { error = r.book.status === 'missing' ? 'This file is missing from disk.' : `This file can't be read: ${r.book.error_msg}`; return; }
+        const loadedNotes = await withPending(id, n);
+        if (destroyed) return;
         book = r.book;
         // Notes not yet sent from this device are shown as they will be.
-        notes = await withPending(id, n);
+        notes = loadedNotes;
         // In the background, for reading with the server down; after a pause so it
         // doesn't compete with the first pages.
         const b = r.book;
@@ -76,7 +80,7 @@
         sync.prime(s);
         sync.onSaved = (p) => { finished = p.finished; };
       } catch (e: any) {
-        error = e.message;
+        if (!destroyed) error = e.message;
       }
     })();
     // A note written offline reached the server: take its real id.
@@ -84,7 +88,7 @@
       if (bookId !== id) return;
       notes = notes.map((x) => (x.id === localId || (n.client_id && x.client_id === n.client_id) ? { ...n, body_md: x.body_md, color: x.color } : x));
     });
-    return () => { sync?.destroy(); off(); clearTimeout(saveTimer); };
+    return () => { destroyed = true; sync?.destroy(); off(); clearTimeout(saveTimer); };
   });
 
   function onposition(p: Position) {
