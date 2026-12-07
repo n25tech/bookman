@@ -28,6 +28,7 @@
   let resume = $state<Progress | null>(null);
   let panelOpen = $state(stored(OPEN_KEY, matchMedia('(min-width: 900px)').matches ? '1' : '0') === '1');
   let panelWidth = $state(Number(stored(PANEL_KEY, '360')) || 360);
+  let focus = $state(false);
   let focusNote = $state<number | null>(null);
   let finished = $state(false);
   let viewer = $state<ViewerApi>();
@@ -108,6 +109,7 @@
       const n = await createNote(id, { ...a, body_md: '', color: 'yellow' });
       notes = sortNotes([...notes, n]);
       focusNote = n.id;
+      focus = false;
       setPanel(true);
     } catch (e: any) { alert(e.message); }
   }
@@ -137,9 +139,17 @@
 
   function onKey(e: KeyboardEvent) {
     const t = e.target as HTMLElement;
-    if (t.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.altKey) return;
-    if (e.ctrlKey) {
-      if (e.key === 'f' && book?.format === 'pdf') { e.preventDefault(); (viewer as any)?.openSearch?.(); }
+    if (t.closest('input, textarea, select, [contenteditable]') || e.altKey) return;
+    if (e.ctrlKey || e.metaKey) {
+      if (book?.format === 'pdf') {
+        const pdf = viewer as any;
+        if (e.key === 'f' || e.key === 'F') { e.preventDefault(); focus = false; setTimeout(() => pdf?.openSearch?.(), 0); }
+        else if (e.key === '=' || e.key === '+') { e.preventDefault(); pdf?.zoomIn?.(); }
+        else if (e.key === '-') { e.preventDefault(); pdf?.zoomOut?.(); }
+        else if (e.key === '0') { e.preventDefault(); pdf?.setFit?.('page-fit'); }
+        else if (e.key === '1') { e.preventDefault(); pdf?.setFit?.('page-actual'); }
+        else if (e.key === '2') { e.preventDefault(); pdf?.setFit?.('page-width'); }
+      }
       return;
     }
     switch (e.key) {
@@ -154,8 +164,11 @@
       case 'PageDown': e.preventDefault(); viewer?.pageDown(); break;
       case 'PageUp': e.preventDefault(); viewer?.pageUp(); break;
       case ' ': e.preventDefault(); if (e.shiftKey) viewer?.pageUp(); else viewer?.pageDown(); break;
-      case 'n': case 'N': e.preventDefault(); setPanel(!panelOpen); break;
-      case 'Escape': exit(); break;
+      case '+': case '=': if (book?.format === 'pdf') { e.preventDefault(); (viewer as any)?.zoomIn?.(); } break;
+      case '-': if (book?.format === 'pdf') { e.preventDefault(); (viewer as any)?.zoomOut?.(); } break;
+      case 'f': case 'F': e.preventDefault(); focus = !focus; break;
+      case 'n': case 'N': e.preventDefault(); if (focus) { focus = false; setPanel(true); } else setPanel(!panelOpen); break;
+      case 'Escape': if (focus) focus = false; else exit(); break;
     }
   }
 
@@ -171,29 +184,34 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="reader" style="--panel-w: {panelWidth}px">
-  <div class="top">
-    <a class="btn ghost" href={book ? `/book/${book.id}` : '/'} title="Back to the book (Esc: library)">← Back</a>
-    <div class="title" title={book?.title}>{book?.title ?? ''}</div>
-    <span class="spacer"></span>
-    <ThemeToggle />
-    <button class="ghost" class:on={panelOpen} onclick={() => setPanel(!panelOpen)} title="Notes (n)">
-      Notes{notes.length ? ` (${notes.length})` : ''}
-    </button>
-  </div>
+<div class="reader" class:focus style="--panel-w: {panelWidth}px">
+  {#if !focus}
+    <div class="top">
+      <a class="btn ghost" href={book ? `/book/${book.id}` : '/'} title="Back to the book (Esc: library)">← Back</a>
+      <div class="title" title={book?.title}>{book?.title ?? ''}</div>
+      <span class="spacer"></span>
+      <button class="ghost icon" onclick={() => (focus = true)} title="Reading mode: hide toolbars (f)" aria-label="Reading mode">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+      </button>
+      <ThemeToggle />
+      <button class="ghost" class:on={panelOpen} onclick={() => setPanel(!panelOpen)} title="Notes (n)">
+        Notes{notes.length ? ` (${notes.length})` : ''}
+      </button>
+    </div>
+  {/if}
 
   {#if error}
     <div class="empty"><h2>Can't open this book</h2><p>{error}</p><a href="/">Back to the library</a></div>
   {:else if book && start}
-    <div class="body" class:with-panel={panelOpen}>
+    <div class="body" class:with-panel={panelOpen && !focus}>
       <div class="viewer">
         {#if book.format === 'pdf'}
-          <PdfViewer bind:this={viewer} {book} {start} {notes} {onposition} onaddnote={addAnchoredNote} onerror={(m) => (error = m)} />
+          <PdfViewer bind:this={viewer} {book} {start} {notes} {focus} {onposition} onaddnote={addAnchoredNote} onerror={(m) => (error = m)} />
         {:else}
           <ComicViewer bind:this={viewer} {book} {start} {onposition} />
         {/if}
       </div>
-      {#if panelOpen}
+      {#if panelOpen && !focus}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="divider" onpointerdown={startDrag} title="Drag to resize"></div>
         <aside class="notes">
@@ -201,10 +219,19 @@
         </aside>
       {/if}
     </div>
-    <div class="bottom">
-      <div class="bar" title="{percent(shownPercent)}"><div style="width: {percent(shownPercent)}"></div></div>
-      <span class="small">Page {pos.page} of {book.page_count} · {percent(shownPercent)}{finished ? ' · finished' : ''}</span>
-    </div>
+    {#if !focus}
+      <div class="bottom">
+        <div class="bar" title="{percent(shownPercent)}"><div style="width: {percent(shownPercent)}"></div></div>
+        <span class="small">Page {pos.page} of {book.page_count} · {percent(shownPercent)}{finished ? ' · finished' : ''}</span>
+      </div>
+    {:else}
+      <div class="focus-pill">
+        <span class="small">{pos.page} / {book.page_count}</span>
+        <button class="ghost icon" onclick={() => (focus = false)} title="Exit reading mode (f or Esc)" aria-label="Exit reading mode">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/></svg>
+        </button>
+      </div>
+    {/if}
     {#if resume}
       <div class="toast" role="status">
         You were on page {resume.page} on {deviceLabel(resume.device)}. Jump there?
@@ -218,8 +245,8 @@
 </div>
 
 <style>
-  .reader { height: 100vh; height: 100dvh; display: flex; flex-direction: column; background: var(--bg); }
-  .top { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--border); background: var(--bg-elev); }
+  .reader { position: relative; height: 100vh; height: 100dvh; display: flex; flex-direction: column; background: var(--bg); }
+  .top { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-bottom: 1px solid var(--border); background: var(--bg-elev); }
   .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .spacer { flex: 1; }
   .top button.on { background: var(--accent-soft); }
@@ -228,10 +255,20 @@
   .divider { width: 6px; cursor: col-resize; background: var(--border); flex: none; touch-action: none; }
   .divider:hover { background: var(--accent); }
   .notes { width: var(--panel-w); flex: none; border-left: 1px solid var(--border); min-height: 0; position: relative; }
-  .bottom { display: flex; align-items: center; gap: 10px; padding: 4px 12px; border-top: 1px solid var(--border); background: var(--bg-elev); }
-  .bar { flex: 1; height: 4px; background: var(--bg-sunken); border-radius: 2px; overflow: hidden; }
+  .bottom { display: flex; align-items: center; gap: 10px; padding: 2px 10px; border-top: 1px solid var(--border); background: var(--bg-elev); }
+  .bar { flex: 1; height: 3px; background: var(--bg-sunken); border-radius: 2px; overflow: hidden; }
   .bar > div { height: 100%; background: var(--accent); transition: width 0.2s; }
-  .small { font-size: 0.8rem; color: var(--fg-muted); white-space: nowrap; }
+  .small { font-size: 0.78rem; color: var(--fg-muted); white-space: nowrap; }
+  .focus-pill {
+    position: fixed; top: 10px; right: 14px; z-index: 60;
+    display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px;
+    border-radius: 999px; border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--bg-elev) 88%, transparent);
+    backdrop-filter: blur(8px); box-shadow: var(--shadow);
+    opacity: 0.35; transition: opacity 0.15s;
+  }
+  .focus-pill:hover, .focus-pill:focus-within { opacity: 1; }
+  .focus-pill button { padding: 4px; }
   .toast { bottom: 44px; }
 
   /* Narrow screens: the notes panel becomes a bottom drawer over the viewer. */
