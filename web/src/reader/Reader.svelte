@@ -5,14 +5,14 @@
   import { deviceId, deviceLabel } from '../lib/device';
   import { percent } from '../lib/format';
   import { saveBook } from '../lib/offline.svelte';
-  import { createNote, onNoteSynced, retryable, sortNotes, withPending } from '../lib/notes.svelte';
+  import { onNoteSynced, retryable, withPending } from '../lib/notes.svelte';
   import { ProgressSync, localPosition, pendingFor, type Position } from '../lib/progress';
   import type { Book, Note, Progress } from '../lib/types';
   import ThemeToggle from '../components/ThemeToggle.svelte';
   import PdfViewer from './PdfViewer.svelte';
   import ComicViewer from './ComicViewer.svelte';
   import NotesPanel from './NotesPanel.svelte';
-  import type { NewAnchor, ViewerApi } from './types';
+  import type { ViewerApi } from './types';
 
   let { id }: { id: number } = $props();
 
@@ -87,7 +87,7 @@
     // A note written offline reached the server: take its real id.
     const off = onNoteSynced((bookId, localId, n) => {
       if (bookId !== id) return;
-      notes = notes.map((x) => (x.id === localId || (n.client_id && x.client_id === n.client_id) ? { ...n, body_md: x.body_md, color: x.color } : x));
+      notes = notes.map((x) => (x.id === localId || (n.client_id && x.client_id === n.client_id) ? { ...n, body_md: x.body_md } : x));
     });
     return () => { destroyed = true; sync?.destroy(); off(); clearTimeout(saveTimer); };
   });
@@ -102,16 +102,6 @@
     if (!resume) return;
     viewer?.goTo(resume.page, resume.offset);
     resume = null;
-  }
-
-  async function addAnchoredNote(a: NewAnchor) {
-    try {
-      const n = await createNote(id, { ...a, body_md: '', color: 'yellow' });
-      notes = sortNotes([...notes, n]);
-      focusNote = n.id;
-      focus = false;
-      setPanel(true);
-    } catch (e: any) { alert(e.message); }
   }
 
   function setPanel(open: boolean) {
@@ -177,7 +167,6 @@
     router.go(book ? `/library/${book.library_id}` : '/');
   }
 
-  function jumpToNote(n: Note) { if (n.page > 0) viewer?.flashNote(n); }
   function jumpToPage(page: number) { viewer?.goTo(page, 0); }
   const shownPercent = $derived(book ? Math.min(1, (pos.page - 1 + pos.offset) / Math.max(1, book.page_count)) : 0);
 </script>
@@ -206,7 +195,7 @@
     <div class="body" class:with-panel={panelOpen && !focus}>
       <div class="viewer">
         {#if book.format === 'pdf'}
-          <PdfViewer bind:this={viewer} {book} {start} {notes} {focus} {onposition} onaddnote={addAnchoredNote} onerror={(m) => (error = m)} />
+          <PdfViewer bind:this={viewer} {book} {start} {focus} {onposition} onerror={(m) => (error = m)} />
         {:else}
           <ComicViewer bind:this={viewer} {book} {start} {onposition} />
         {/if}
@@ -215,7 +204,7 @@
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="divider" onpointerdown={startDrag} title="Drag to resize"></div>
         <aside class="notes">
-          <NotesPanel {book} bind:notes currentPage={pos.page} bind:focusId={focusNote} onjump={jumpToNote} onpage={jumpToPage} onclose={() => setPanel(false)} />
+          <NotesPanel {book} bind:notes currentPage={pos.page} bind:focusId={focusNote} onpage={jumpToPage} onclose={() => setPanel(false)} />
         </aside>
       {/if}
     </div>

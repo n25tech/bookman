@@ -101,7 +101,7 @@
         {#each notes as n (n.key)}
           <li>
             <div class="row">
-              <a href="/book/{n.bookId}">{n.note.page === 0 ? 'Book note' : `Page ${n.note.page}`}</a>
+              <a href="/book/{n.bookId}">Book note</a>
               <span class="faint small">{n.create ? 'new' : n.note.deleted_at ? 'deleted' : 'edited'} · {dateTime(n.ts)}</span>
               <span class="spacer"></span>
               {#if n.failed}

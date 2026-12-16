@@ -16,8 +16,7 @@ export interface Series {
 }
 export interface ReadingSession { id: number; device: string; start_page: number; end_page: number; started_at: number; ended_at: number }
 export interface Note {
-  id: number; book_id: number; page: number; body_md: string; quote: string | null;
-  anchor_start: number | null; anchor_end: number | null; color: string | null;
+  id: number; book_id: number; body_md: string;
   created_at: number; updated_at: number; deleted_at?: number | null; client_id?: string | null;
 }
 export interface Folder {

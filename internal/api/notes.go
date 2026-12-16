@@ -35,29 +35,12 @@ func (s *Server) createNote(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, maxJSONBody, &n) {
 		return
 	}
-	// Page 0 is a book note, about the whole book rather than one page.
-	if n.Page < 0 || n.Page > max(b.PageCount, 1) {
-		writeError(w, http.StatusBadRequest, "page out of range")
-		return
-	}
-	if n.Page == 0 && (n.Quote != nil || n.AnchorStart != nil) {
-		writeError(w, http.StatusBadRequest, "a book note can't be anchored to text")
-		return
-	}
 	if len(n.BodyMD) > maxNoteBody {
 		writeError(w, http.StatusBadRequest, "note too long")
 		return
 	}
-	if n.Quote != nil && b.Format != "pdf" {
-		writeError(w, http.StatusBadRequest, "text anchors are only supported for PDFs")
-		return
-	}
 	if n.ClientID != nil && (*n.ClientID == "" || len(*n.ClientID) > 64) {
 		writeError(w, http.StatusBadRequest, "invalid client_id")
-		return
-	}
-	if (n.AnchorStart == nil) != (n.AnchorEnd == nil) || (n.AnchorStart != nil && *n.AnchorStart > *n.AnchorEnd) {
-		writeError(w, http.StatusBadRequest, "invalid anchor")
 		return
 	}
 	n.BookID = b.ID
@@ -138,8 +121,7 @@ func plainPageLinks(s string) string {
 	return pageRef.ReplaceAllString(s, "p. $1")
 }
 
-// NotesMarkdown renders a book's notes as one Markdown document: book notes
-// first, then page notes grouped by page.
+// NotesMarkdown renders a book's notes as one Markdown document.
 func NotesMarkdown(b db.Book, notes []db.Note) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "# %s\n\n", b.Title)
@@ -147,25 +129,12 @@ func NotesMarkdown(b db.Book, notes []db.Note) string {
 		fmt.Fprintf(&sb, "*%s*\n\n", b.Author)
 	}
 	fmt.Fprintf(&sb, "%d notes, exported %s\n", len(notes), time.Now().Format("2006-01-02"))
-	page := -1
+	if len(notes) > 0 {
+		sb.WriteString("\n## Book notes\n")
+	}
 	for _, n := range notes {
-		if n.Page != page {
-			page = n.Page
-			if page == 0 {
-				sb.WriteString("\n## Book notes\n")
-			} else {
-				fmt.Fprintf(&sb, "\n## Page %d\n", page)
-			}
-		}
-		sb.WriteString("\n")
-		if n.Quote != nil && *n.Quote != "" {
-			for _, line := range strings.Split(strings.TrimSpace(*n.Quote), "\n") {
-				fmt.Fprintf(&sb, "> %s\n", line)
-			}
-			sb.WriteString("\n")
-		}
 		if body := strings.TrimSpace(n.BodyMD); body != "" {
-			sb.WriteString(plainPageLinks(body) + "\n")
+			sb.WriteString("\n" + plainPageLinks(body) + "\n")
 		}
 	}
 	return sb.String()

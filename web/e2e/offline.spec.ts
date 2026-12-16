@@ -37,12 +37,11 @@ test('read and write notes with the server unreachable; they sync when it is bac
   await expect(page.locator('.pdf .page[data-page-number="20"] .textLayer span').first()).toBeVisible({ timeout: 20_000 });
 
   // A note written now is kept on the device and survives a reload.
-  await page.getByRole('button', { name: /\+ Note on page/ }).click();
+  await page.getByRole('button', { name: '+ Book note' }).click();
   await page.locator('article.note textarea').first().fill('Written with the server down.');
   await expect(page.getByText('Saved on this device')).toBeVisible({ timeout: 5000 });
   await expect(page.locator('a.offline')).toContainText('1 note waiting to sync');
   await page.reload();
-  await page.getByRole('tab', { name: /All/ }).click();
   await expect(page.locator('article.note')).toContainText('Written with the server down.');
 
   // Back online: the note reaches the server and the indicator goes away.

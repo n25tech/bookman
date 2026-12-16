@@ -315,13 +315,10 @@ func TestAPI(t *testing.T) {
 		t.Fatalf("continue reading %+v", cont)
 	}
 
-	// Notes: create, edit, soft delete, restore, export.
+	// Book notes: create, edit, soft delete, restore, offline idempotency, export.
 	var n db.Note
-	if code := c.do("POST", "/api/books/"+bid+"/notes", map[string]any{"page": 2, "body_md": "**hello**"}, &n); code != 201 {
+	if code := c.do("POST", "/api/books/"+bid+"/notes", map[string]any{"body_md": "**hello**"}, &n); code != 201 {
 		t.Fatalf("create note: %d", code)
-	}
-	if code := c.do("POST", "/api/books/"+bid+"/notes", map[string]any{"page": 2, "quote": "x", "anchor_start": 0, "anchor_end": 1}, nil); code != 400 {
-		t.Fatalf("anchored note on a comic: %d", code)
 	}
 	body := "edited"
 	c.do("PATCH", "/api/notes/"+itoa(n.ID), map[string]any{"body_md": body}, &n)
@@ -342,34 +339,30 @@ func TestAPI(t *testing.T) {
 	// A create sent twice with the same client_id (an offline queue retrying
 	// after a lost answer) makes one note and returns it both times.
 	var q1, q2 db.Note
-	if code := c.do("POST", "/api/books/"+bid+"/notes", map[string]any{"page": 3, "body_md": "queued", "client_id": "c-1"}, &q1); code != 201 {
+	if code := c.do("POST", "/api/books/"+bid+"/notes", map[string]any{"body_md": "queued", "client_id": "c-1"}, &q1); code != 201 {
 		t.Fatalf("create with client_id: %d", code)
 	}
-	if code := c.do("POST", "/api/books/"+bid+"/notes", map[string]any{"page": 3, "body_md": "queued again", "client_id": "c-1"}, &q2); code != 200 || q2.ID != q1.ID || q2.BodyMD != "queued" {
+	if code := c.do("POST", "/api/books/"+bid+"/notes", map[string]any{"body_md": "queued again", "client_id": "c-1"}, &q2); code != 200 || q2.ID != q1.ID || q2.BodyMD != "queued" {
 		t.Fatalf("retried create: %d %+v", code, q2)
 	}
-	if code := c.do("POST", "/api/books/"+bid+"/notes", map[string]any{"page": 3, "client_id": strings.Repeat("x", 65)}, nil); code != 400 {
+	if code := c.do("POST", "/api/books/"+bid+"/notes", map[string]any{"client_id": strings.Repeat("x", 65)}, nil); code != 400 {
 		t.Fatalf("long client_id: %d", code)
 	}
 	c.do("DELETE", "/api/notes/"+itoa(q1.ID), nil, nil)
-	// A book note (page 0) with page links; it can't carry a text anchor.
-	if code := c.do("POST", "/api/books/"+bid+"/notes", map[string]any{"page": 0, "body_md": "Themes: see [[p. 3]] and [the ending](#page=4)."}, nil); code != 201 {
+	// A second book note with page links.
+	if code := c.do("POST", "/api/books/"+bid+"/notes", map[string]any{"body_md": "Themes: see [[p. 3]] and [the ending](#page=4)."}, nil); code != 201 {
 		t.Fatalf("book note: %d", code)
 	}
-	if code := c.do("POST", "/api/books/"+bid+"/notes", map[string]any{"page": -1, "body_md": "x"}, nil); code != 400 {
-		t.Fatalf("negative page: %d", code)
-	}
 	c.do("GET", "/api/books/"+bid+"/notes", nil, &notes)
-	if len(notes) != 2 || notes[0].Page != 0 {
-		t.Fatalf("book note should list first: %+v", notes)
+	if len(notes) != 2 {
+		t.Fatalf("expected 2 book notes: %+v", notes)
 	}
 	res, _ = c.http.Get(ts.URL + "/api/books/" + bid + "/notes/export.md")
 	var md bytes.Buffer
 	md.ReadFrom(res.Body)
 	res.Body.Close()
-	if !strings.Contains(md.String(), "## Book notes\n\nThemes: see p. 3 and the ending (p. 4).") ||
-		strings.Index(md.String(), "## Book notes") > strings.Index(md.String(), "## Page 2") ||
-		!strings.Contains(md.String(), "## Page 2") || !strings.Contains(md.String(), "edited") {
+	if !strings.Contains(md.String(), "## Book notes\n\nedited\n\nThemes: see p. 3 and the ending (p. 4).") ||
+		strings.Contains(md.String(), "## Page ") {
 		t.Fatalf("export: %s", md.String())
 	}
 

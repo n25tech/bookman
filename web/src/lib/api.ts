@@ -60,8 +60,8 @@ export const api = {
   sessions: (id: number) => request<ReadingSession[]>('GET', `/books/${id}/sessions`),
 
   notes: (id: number) => request<Note[]>('GET', `/books/${id}/notes`),
-  createNote: (id: number, n: Partial<Note>) => request<Note>('POST', `/books/${id}/notes`, n),
-  updateNote: (id: number, patch: { body_md?: string; color?: string; page?: number; deleted?: boolean }) =>
+  createNote: (id: number, n: { body_md?: string; client_id?: string }) => request<Note>('POST', `/books/${id}/notes`, n),
+  updateNote: (id: number, patch: { body_md?: string; deleted?: boolean }) =>
     request<Note>('PATCH', `/notes/${id}`, patch),
   deleteNote: (id: number) => request<Note>('DELETE', `/notes/${id}`),
 
