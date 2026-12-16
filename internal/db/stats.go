@@ -76,7 +76,7 @@ func (d *DB) SessionSpans(ctx context.Context, userID int64, libraryIDs []int64,
 		SELECT rs.started_at, GREATEST(rs.ended_at - rs.started_at, 0)
 		FROM reading_sessions rs
 		JOIN books b ON b.id = rs.book_id
-		WHERE rs.user_id = $1 AND b.library_id = ANY($2) AND ($3 = 0 OR rs.started_at >= $3)
+		WHERE rs.user_id = $1 AND b.library_id = ANY($2) AND ($3::bigint = 0 OR rs.started_at >= $3)
 		ORDER BY rs.started_at`, userID, libraryIDs, since)
 	if err != nil {
 		return nil, err
