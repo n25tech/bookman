@@ -26,17 +26,12 @@ type ReadingSession struct {
 }
 
 type Note struct {
-	ID          int64   `json:"id"`
-	BookID      int64   `json:"book_id"`
-	Page        int     `json:"page"`
-	BodyMD      string  `json:"body_md"`
-	Quote       *string `json:"quote"`
-	AnchorStart *int    `json:"anchor_start"`
-	AnchorEnd   *int    `json:"anchor_end"`
-	Color       *string `json:"color"`
-	CreatedAt   int64   `json:"created_at"`
-	UpdatedAt   int64   `json:"updated_at"`
-	DeletedAt   *int64  `json:"deleted_at,omitempty"`
+	ID        int64   `json:"id"`
+	BookID    int64   `json:"book_id"`
+	BodyMD    string  `json:"body_md"`
+	CreatedAt int64   `json:"created_at"`
+	UpdatedAt int64   `json:"updated_at"`
+	DeletedAt *int64  `json:"deleted_at,omitempty"`
 	// ClientID is chosen by the browser so a retried create is idempotent.
 	ClientID *string `json:"client_id"`
 }
@@ -147,18 +142,18 @@ func (d *DB) Sessions(ctx context.Context, userID, bookID int64) ([]ReadingSessi
 	return out, rows.Err()
 }
 
-const noteColumns = `id, book_id, page, body_md, quote, anchor_start, anchor_end, color, created_at, updated_at, deleted_at, client_id`
+const noteColumns = `id, book_id, body_md, created_at, updated_at, deleted_at, client_id`
 
 func scanNote(r scanner) (Note, error) {
 	var n Note
-	err := r.Scan(&n.ID, &n.BookID, &n.Page, &n.BodyMD, &n.Quote, &n.AnchorStart, &n.AnchorEnd, &n.Color, &n.CreatedAt, &n.UpdatedAt, &n.DeletedAt, &n.ClientID)
+	err := r.Scan(&n.ID, &n.BookID, &n.BodyMD, &n.CreatedAt, &n.UpdatedAt, &n.DeletedAt, &n.ClientID)
 	return n, err
 }
 
 func (d *DB) Notes(ctx context.Context, userID, bookID int64) ([]Note, error) {
 	rows, err := d.QueryContext(ctx, `SELECT `+noteColumns+` FROM notes
-		WHERE user_id = $1 AND book_id = $2 AND deleted_at IS NULL
-		ORDER BY page, COALESCE(anchor_start, 0), created_at`, userID, bookID)
+		WHERE user_id = $1 AND book_id = $2 AND page = 0 AND deleted_at IS NULL
+		ORDER BY created_at`, userID, bookID)
 	if err != nil {
 		return nil, err
 	}
@@ -176,20 +171,20 @@ func (d *DB) Notes(ctx context.Context, userID, bookID int64) ([]Note, error) {
 
 func (d *DB) NoteCount(ctx context.Context, userID, bookID int64) (int, error) {
 	var n int
-	err := d.QueryRowContext(ctx, `SELECT count(*) FROM notes WHERE user_id = $1 AND book_id = $2 AND deleted_at IS NULL`, userID, bookID).Scan(&n)
+	err := d.QueryRowContext(ctx, `SELECT count(*) FROM notes WHERE user_id = $1 AND book_id = $2 AND page = 0 AND deleted_at IS NULL`, userID, bookID).Scan(&n)
 	return n, err
 }
 
-// CreateNote inserts a note. A note with the same client_id already exists when
-// a create is retried: that note is returned unchanged (created=false).
+// CreateNote inserts a book note (page = 0). A note with the same client_id
+// already exists when a create is retried: that note is returned unchanged (created=false).
 func (d *DB) CreateNote(ctx context.Context, userID int64, n Note) (note Note, created bool, err error) {
 	now := Now()
 	note, err = scanNote(d.QueryRowContext(ctx, `
-		INSERT INTO notes (user_id, book_id, page, body_md, quote, anchor_start, anchor_end, color, created_at, updated_at, client_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10)
+		INSERT INTO notes (user_id, book_id, page, body_md, created_at, updated_at, client_id)
+		VALUES ($1,$2,0,$3,$4,$4,$5)
 		ON CONFLICT (user_id, client_id) WHERE client_id IS NOT NULL DO NOTHING
 		RETURNING `+noteColumns,
-		userID, n.BookID, n.Page, n.BodyMD, n.Quote, n.AnchorStart, n.AnchorEnd, n.Color, now, n.ClientID))
+		userID, n.BookID, n.BodyMD, now, n.ClientID))
 	if err == sql.ErrNoRows && n.ClientID != nil {
 		note, err = scanNote(d.QueryRowContext(ctx, `SELECT `+noteColumns+` FROM notes WHERE user_id = $1 AND client_id = $2`, userID, *n.ClientID))
 		return note, false, err
@@ -200,8 +195,6 @@ func (d *DB) CreateNote(ctx context.Context, userID int64, n Note) (note Note, c
 // NotePatch holds the optional fields of PATCH /notes/{id}.
 type NotePatch struct {
 	BodyMD  *string `json:"body_md"`
-	Color   *string `json:"color"`
-	Page    *int    `json:"page"`
 	Deleted *bool   `json:"deleted"` // false restores a soft-deleted note (undo)
 }
 
@@ -209,12 +202,10 @@ func (d *DB) UpdateNote(ctx context.Context, userID, id int64, p NotePatch) (Not
 	n, err := scanNote(d.QueryRowContext(ctx, `
 		UPDATE notes SET
 			body_md = COALESCE($3, body_md),
-			color = CASE WHEN $4::text IS NULL THEN color WHEN $4 = '' THEN NULL ELSE $4 END,
-			page = COALESCE($5, page),
-			deleted_at = CASE WHEN $6::boolean IS NULL THEN deleted_at WHEN $6 THEN $7 ELSE NULL END,
-			updated_at = $7
-		WHERE id = $1 AND user_id = $2 RETURNING `+noteColumns,
-		id, userID, p.BodyMD, p.Color, p.Page, p.Deleted, Now()))
+			deleted_at = CASE WHEN $4::boolean IS NULL THEN deleted_at WHEN $4 THEN $5 ELSE NULL END,
+			updated_at = $5
+		WHERE id = $1 AND user_id = $2 AND page = 0 RETURNING `+noteColumns,
+		id, userID, p.BodyMD, p.Deleted, Now()))
 	return n, notFound(err)
 }
 

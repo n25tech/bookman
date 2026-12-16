@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import type { Book, Note } from '../lib/types';
+  import type { Book } from '../lib/types';
   import type { Position } from './types';
 
   let { book, start, onposition, onready }: {
@@ -70,7 +70,6 @@
       else prev();
     } else scroller.scrollBy({ top: -scroller.clientHeight * 0.9 });
   }
-  export function flashNote(note: Note) { goTo(note.page); }
 
   function setMode(m: 'single' | 'scroll') {
     mode = m;

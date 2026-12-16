@@ -2,20 +2,17 @@
   import { onMount } from 'svelte';
   import 'pdfjs-dist/web/pdf_viewer.css';
   import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-  import type { Book, Note } from '../lib/types';
+  import type { Book } from '../lib/types';
   import { theme } from '../lib/theme.svelte';
-  import type { NewAnchor, Position } from './types';
-  import { offsetsToRange, rangeRects, rangeToOffsets } from './anchors';
+  import type { Position } from './types';
 
   let {
-    book, start, notes, focus = false, onposition, onaddnote, onready, onerror,
+    book, start, focus = false, onposition, onready, onerror,
   }: {
     book: Book;
     start: Position;
-    notes: Note[];
     focus?: boolean;
     onposition: (p: Position) => void;
-    onaddnote: (a: NewAnchor) => void;
     onready?: () => void;
     onerror?: (msg: string) => void;
   } = $props();
@@ -59,7 +56,6 @@
   let searchOpen = $state(false);
   let query = $state('');
   let matches = $state<{ current: number; total: number } | null>(null);
-  let selBtn = $state<{ x: number; y: number; anchor: NewAnchor } | null>(null);
 
   const isResponsiveFit = (m: FitMode | 'custom') => m === 'page-fit' || m === 'page-width' || m === 'auto';
   const zoomSelectValue = $derived(
@@ -181,78 +177,6 @@
   }
   export function pageDown() { container?.scrollBy({ top: container.clientHeight * 0.9 }); }
   export function pageUp() { container?.scrollBy({ top: -container.clientHeight * 0.9 }); }
-
-  export function flashNote(note: Note) {
-    goTo(note.page, 0).then(() => {
-      setTimeout(() => {
-        const els = container.querySelectorAll<HTMLElement>(`[data-note="${note.id}"]`);
-        if (els.length) {
-          els[0].scrollIntoView({ block: 'center' });
-          els.forEach((el) => { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); });
-        }
-      }, 150);
-    });
-  }
-
-  // Highlights for saved anchors, drawn over the text layer as page-relative boxes.
-  function drawHighlights(pageNumber: number) {
-    const pv = viewer?.getPageView(pageNumber - 1);
-    if (!pv?.div) return;
-    pv.div.querySelector('.bm-highlights')?.remove();
-    const layer: HTMLElement | null = pv.div.querySelector('.textLayer');
-    const pageNotes = notes.filter((n) => n.page === pageNumber && n.anchor_start != null && n.anchor_end != null);
-    if (!layer || !pageNotes.length) return;
-    const box = document.createElement('div');
-    box.className = 'bm-highlights';
-    for (const n of pageNotes) {
-      const r = offsetsToRange(layer, n.anchor_start!, n.anchor_end!);
-      if (!r) continue;
-      for (const rect of rangeRects(r, pv.div)) {
-        const d = document.createElement('div');
-        d.className = `bm-hl bm-hl-${n.color || 'yellow'}`;
-        d.dataset.note = String(n.id);
-        Object.assign(d.style, { left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.w * 100}%`, height: `${rect.h * 100}%` });
-        box.appendChild(d);
-      }
-    }
-    pv.div.appendChild(box);
-  }
-
-  function redrawAll() {
-    if (!viewer) return;
-    for (let i = 1; i <= viewer.pagesCount; i++) {
-      if (viewer.getPageView(i - 1)?.div?.querySelector('.textLayer')) drawHighlights(i);
-    }
-  }
-
-  $effect(() => { notes; redrawAll(); });
-
-  function onSelection() {
-    const sel = document.getSelection();
-    if (!sel || sel.isCollapsed || !sel.rangeCount) { selBtn = null; return; }
-    const range = sel.getRangeAt(0);
-    const startEl = range.startContainer.parentElement;
-    const layer = startEl?.closest<HTMLElement>('.textLayer');
-    const page = layer?.closest<HTMLElement>('.page');
-    if (!layer || !page || !container.contains(layer)) { selBtn = null; return; }
-    const offs = rangeToOffsets(layer, range);
-    const quote = sel.toString().trim();
-    if (!offs || !quote) { selBtn = null; return; }
-    const r = range.getBoundingClientRect();
-    const host = container.getBoundingClientRect();
-    selBtn = {
-      x: Math.min(host.width - 110, Math.max(4, r.left - host.left + r.width / 2 - 50)),
-      y: Math.max(4, r.top - host.top - 40),
-      anchor: { page: Number(page.dataset.pageNumber), quote, anchor_start: offs.start, anchor_end: offs.end },
-    };
-  }
-
-  function addNoteFromSelection() {
-    if (!selBtn) return;
-    onaddnote(selBtn.anchor);
-    document.getSelection()?.removeAllRanges();
-    selBtn = null;
-  }
 
   function applyCurrentZoom() {
     if (!viewer) return;
@@ -393,11 +317,7 @@
         eventBus.on('pagerendered', (e: any) => {
           if (!alive) return;
           if (!userScrolled && !restoring && e.pageNumber <= anchor.page + 1) applyAnchor();
-          // A re-render (zoom, resize) resets the page box and drops our overlay,
-          // while the text layer is kept; redraw from it.
-          drawHighlights(e.pageNumber);
         });
-        eventBus.on('textlayerrendered', (e: any) => { if (alive) drawHighlights(e.pageNumber); });
         eventBus.on('updatefindmatchescount', (e: any) => { if (alive) matches = e.matchesCount; });
         eventBus.on('updatefindcontrolstate', (e: any) => { if (alive && e.matchesCount) matches = e.matchesCount; });
 
@@ -436,7 +356,6 @@
     container.addEventListener('scroll', onScroll, { passive: true });
     container.addEventListener('wheel', onWheel, { passive: false });
     for (const ev of ['wheel', 'touchstart', 'keydown', 'mousedown']) container.addEventListener(ev, markUser, { passive: true });
-    document.addEventListener('selectionchange', onSelection);
 
     // Re-fit on any size change of the viewer (notes panel drag, window resize,
     // focus mode toggle, phone rotation) and put the reader back on the same spot.
@@ -461,7 +380,6 @@
       container?.removeEventListener('scroll', onScroll);
       container?.removeEventListener('wheel', onWheel);
       for (const ev of ['wheel', 'touchstart', 'keydown', 'mousedown']) container?.removeEventListener(ev, markUser);
-      document.removeEventListener('selectionchange', onSelection);
       try { viewer?.setDocument(null); } catch {}
       try { linkService?.setDocument(null, null); } catch {}
       viewer = null;
@@ -556,11 +474,6 @@
     <div class="container" bind:this={container} tabindex="-1">
       <div class="pdfViewer" bind:this={viewerEl}></div>
     </div>
-    {#if selBtn}
-      <button class="primary selbtn" style="left: {selBtn.x}px; top: {selBtn.y}px" onmousedown={(e) => e.preventDefault()} onclick={addNoteFromSelection}>
-        + Add note
-      </button>
-    {/if}
   </div>
 </div>
 
@@ -580,28 +493,14 @@
   .small { font-size: 0.8rem; }
   .stage { position: relative; flex: 1; min-height: 0; }
   .container { position: absolute; inset: 0; overflow: auto; outline: none; }
-  .selbtn { position: absolute; z-index: 20; box-shadow: var(--shadow); }
   :global(.pdfViewer) { --page-border: 4px solid transparent; --page-margin: 2px auto 6px; }
   :global(.pdfViewer .page) { box-shadow: var(--shadow); }
   :global(.pdfViewer .spread .page) { margin-inline: 4px; }
   .pdf.dark-pages :global(.pdfViewer) { --page-bg-color: #171717; }
   .pdf.dark-pages :global(.pdfViewer .canvasWrapper) { filter: invert(0.91) hue-rotate(180deg); }
-  :global(.bm-highlights) { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
-  :global(.bm-hl) { position: absolute; border-radius: 2px; mix-blend-mode: multiply; }
-  :global(.bm-hl-yellow) { background: rgb(255 214 0 / 0.45); }
-  :global(.bm-hl-green) { background: rgb(90 200 120 / 0.45); }
-  :global(.bm-hl-blue) { background: rgb(80 150 255 / 0.4); }
-  :global(.bm-hl-pink) { background: rgb(255 100 170 / 0.4); }
-  .pdf.dark-pages :global(.bm-hl) { mix-blend-mode: screen; }
-  .pdf.dark-pages :global(.bm-hl-yellow) { background: rgb(255 214 0 / 0.34); }
-  .pdf.dark-pages :global(.bm-hl-green) { background: rgb(90 200 120 / 0.34); }
-  .pdf.dark-pages :global(.bm-hl-blue) { background: rgb(80 150 255 / 0.36); }
-  .pdf.dark-pages :global(.bm-hl-pink) { background: rgb(255 100 170 / 0.36); }
   .pdf.dark-pages :global(.textLayer .highlight) {
     --highlight-bg-color: rgb(255 214 0 / 0.35);
     --highlight-selected-bg-color: rgb(80 220 120 / 0.45);
   }
   .pdf.dark-pages :global(.textLayer:not(.selectionRendering) ::selection) { background: rgb(122 162 255 / 0.38); }
-  :global(.bm-hl.flash) { animation: bm-flash 1.4s ease-out; }
-  @keyframes -global-bm-flash { 0%, 40% { outline: 3px solid var(--accent); outline-offset: 2px; } 100% { outline: 3px solid transparent; } }
 </style>

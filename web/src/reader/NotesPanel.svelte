@@ -3,23 +3,18 @@
   import type { Book, Note } from '../lib/types';
   import NoteCard from './NoteCard.svelte';
 
-  let { book, notes = $bindable(), currentPage, focusId = $bindable(), onjump, onpage, onclose }: {
-    book: Book; notes: Note[]; currentPage: number; focusId: number | null; onjump: (n: Note) => void;
+  let { book, notes = $bindable(), currentPage, focusId = $bindable(), onpage, onclose }: {
+    book: Book; notes: Note[]; currentPage: number; focusId: number | null;
     onpage: (page: number) => void; onclose: () => void;
   } = $props();
 
-  let tab = $state<'page' | 'all'>('page');
   let undo = $state<{ note: Note; timer: number } | null>(null);
   let error = $state('');
 
-  // Book notes (page 0) are pinned above the page notes on every page.
-  const bookNotes = $derived(notes.filter((n) => n.page === 0));
-  const visible = $derived(tab === 'page' ? notes.filter((n) => n.page === currentPage) : notes.filter((n) => n.page > 0));
-
-  async function addPageNote(page = currentPage) {
+  async function addBookNote() {
     error = '';
     try {
-      const n = await createNote(book.id, { page, body_md: '' });
+      const n = await createNote(book.id, { body_md: '' });
       notes = sortNotes([...notes, n]);
       focusId = n.id;
     } catch (e: any) { error = e.message; }
@@ -52,36 +47,18 @@
 
 <div class="panel">
   <div class="head">
-    <div class="tabs" role="tablist">
-      <button role="tab" class:on={tab === 'page'} aria-selected={tab === 'page'} onclick={() => (tab = 'page')}>This page</button>
-      <button role="tab" class:on={tab === 'all'} aria-selected={tab === 'all'} onclick={() => (tab = 'all')}>All ({notes.length})</button>
-    </div>
+    <h3>Book notes{#if notes.length} <span class="faint">({notes.length})</span>{/if}</h3>
     <span class="spacer"></span>
     <a class="btn ghost small" href="/api/books/{book.id}/notes/export.md" download title="Export all notes as Markdown">Export</a>
     <button class="ghost icon" onclick={onclose} title="Hide notes (n)" aria-label="Hide notes">✕</button>
   </div>
   <div class="list">
-    <section class="booknotes">
-      <div class="row">
-        <h3>Book notes</h3>
-        <span class="spacer"></span>
-        <button class="ghost small" onclick={() => addPageNote(0)} title="A note about the whole book, shown on every page">+ Book note</button>
-      </div>
-      {#each bookNotes as n (n.client_id || n.id)}
-        <NoteCard note={n} autofocus={focusId === n.id} {currentPage} {onjump} {onpage} ondelete={remove} onchange={changed} />
-      {:else}
-        <p class="faint hint">Thoughts on the whole book, kept on every page. Link to pages with [[p. 12]] or the 🔗 button.</p>
-      {/each}
-    </section>
-    <button class="add" onclick={() => addPageNote()}>+ Note on page {currentPage}</button>
-    {#if book.format === 'pdf' && !notes.length}
-      <p class="faint hint">Tip: select text in the book to add a highlighted note.</p>
-    {/if}
+    <button class="add" onclick={addBookNote} title="A note about the whole book, shown on every page">+ Book note</button>
     {#if error}<p class="error">{error}</p>{/if}
-    {#each visible as n (n.client_id || n.id)}
-      <NoteCard note={n} autofocus={focusId === n.id} {currentPage} {onjump} {onpage} ondelete={remove} onchange={changed} />
+    {#each notes as n (n.client_id || n.id)}
+      <NoteCard note={n} autofocus={focusId === n.id} {currentPage} {onpage} ondelete={remove} onchange={changed} />
     {:else}
-      <p class="faint empty">{tab === 'page' ? 'No notes on this page.' : 'No notes in this book yet.'}</p>
+      <p class="faint hint">Thoughts on the whole book, kept on every page. Link to pages with [[p. 12]] or the 🔗 button.</p>
     {/each}
   </div>
   {#if undo}
@@ -92,16 +69,11 @@
 <style>
   .panel { height: 100%; display: flex; flex-direction: column; background: var(--bg); min-width: 0; }
   .head { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--border); background: var(--bg-elev); }
-  .tabs { display: flex; gap: 2px; }
-  .tabs button { border: 0; background: transparent; color: var(--fg-muted); padding: 5px 10px; border-radius: 6px; }
-  .tabs button.on { background: var(--accent-soft); color: var(--fg); }
+  .head h3 { margin: 0; padding-left: 4px; font-size: 0.9rem; font-weight: 600; }
   .spacer { flex: 1; }
   .small { font-size: 0.85rem; padding: 4px 8px; }
   .list { flex: 1; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
   .add { justify-content: center; border-style: dashed; color: var(--fg-muted); }
-  .booknotes { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
-  .booknotes h3 { margin: 0; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fg-muted); }
-  .booknotes .hint { text-align: left; margin: 0; }
-  .hint, .empty { font-size: 0.88rem; text-align: center; margin: 8px 0; }
+  .hint { font-size: 0.88rem; text-align: center; margin: 8px 0; }
   .toast { position: absolute; bottom: 60px; }
 </style>

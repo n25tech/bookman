@@ -12,9 +12,9 @@ import { api, ApiError } from './api';
 import { idb, NOTES_STORE } from './idb';
 import type { Note } from './types';
 
-type Field = 'body_md' | 'color' | 'deleted';
-export interface NotePatch { body_md?: string; color?: string; deleted?: boolean }
-export interface NewNote { page: number; body_md?: string; quote?: string | null; anchor_start?: number | null; anchor_end?: number | null; color?: string | null }
+type Field = 'body_md' | 'deleted';
+export interface NotePatch { body_md?: string; deleted?: boolean }
+export interface NewNote { body_md?: string }
 
 export interface PendingNote {
   key: string;            // the note's client_id, or "id:<server id>" for notes made before client ids
@@ -69,7 +69,6 @@ function apply(n: Note, p: NotePatch): Note {
   const now = Date.now();
   const out = { ...n, updated_at: now };
   if (p.body_md !== undefined) out.body_md = p.body_md;
-  if (p.color !== undefined) out.color = p.color || null;
   if (p.deleted !== undefined) out.deleted_at = p.deleted ? now : null;
   return out;
 }
@@ -109,8 +108,7 @@ export async function createNote(bookId: number, n: NewNote): Promise<Note> {
   }
   const now = Date.now();
   const note: Note = {
-    id: tempId(), book_id: bookId, page: n.page, body_md: n.body_md ?? '', quote: n.quote ?? null,
-    anchor_start: n.anchor_start ?? null, anchor_end: n.anchor_end ?? null, color: n.color ?? null,
+    id: tempId(), book_id: bookId, body_md: n.body_md ?? '',
     created_at: now, updated_at: now, deleted_at: null, client_id: clientId,
   };
   await queue({ key: clientId, userId, bookId, serverId: null, create: true, fields: [], note, ts: now });
@@ -172,7 +170,7 @@ export async function withPending(bookId: number, notes: Note[]): Promise<Note[]
   return sortNotes(out);
 }
 
-export const sortNotes = (l: Note[]) => l.sort((a, b) => a.page - b.page || (a.anchor_start ?? 0) - (b.anchor_start ?? 0) || a.created_at - b.created_at);
+export const sortNotes = (l: Note[]) => l.sort((a, b) => a.created_at - b.created_at);
 
 // Sending.
 
@@ -230,18 +228,15 @@ async function send(e: PendingNote) {
   const patch: NotePatch = {};
   if (e.create) {
     server = await api.createNote(e.bookId, {
-      page: want.page, body_md: want.body_md, quote: want.quote, anchor_start: want.anchor_start,
-      anchor_end: want.anchor_end, color: want.color, client_id: want.client_id ?? e.key,
+      body_md: want.body_md, client_id: want.client_id ?? e.key,
     });
     id = server.id;
     // A retried create returns the note as first sent; bring it up to date.
     if (server.body_md !== want.body_md) patch.body_md = want.body_md;
-    if ((server.color ?? null) !== (want.color ?? null)) patch.color = want.color ?? '';
     if (!!server.deleted_at !== !!want.deleted_at) patch.deleted = !!want.deleted_at;
   } else {
     for (const f of e.fields) {
       if (f === 'body_md') patch.body_md = want.body_md;
-      if (f === 'color') patch.color = want.color ?? '';
       if (f === 'deleted') patch.deleted = !!want.deleted_at;
     }
   }
