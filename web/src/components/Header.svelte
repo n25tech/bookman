@@ -32,7 +32,8 @@
   </nav>
   <div class="spacer"></div>
   <ThemeToggle />
-  <a class="btn ghost" href="/settings" title="Settings: offline reading and sync">Settings</a>
+  <a class="btn ghost" class:active={router.path === '/stats'} href="/stats" title="Reading stats and completed books">Stats</a>
+  <a class="btn ghost" class:active={router.path === '/settings'} href="/settings" title="Settings: offline reading and sync">Settings</a>
   {#if session.user?.is_admin}
     <a class="btn ghost" href="/admin" title="Admin">Admin</a>
   {/if}
@@ -56,6 +57,7 @@
   nav a { padding: 6px 10px; border-radius: 6px; color: var(--fg-muted); white-space: nowrap; }
   nav a:hover { background: var(--bg-sunken); text-decoration: none; color: var(--fg); }
   nav a.active { color: var(--fg); background: var(--bg-sunken); }
+  header > a.active { color: var(--fg); background: var(--bg-sunken); }
   .menu { display: none; }
   @media (max-width: 700px) {
     .menu { display: inline-flex; }

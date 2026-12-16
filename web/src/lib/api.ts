@@ -1,5 +1,5 @@
 import { connection } from './offline.svelte';
-import type { AdminLibrary, Book, BrowseResult, FsListing, Library, Note, Progress, ReadingSession, Series, User } from './types';
+import type { AdminLibrary, Book, BrowseResult, FsListing, Library, Note, Progress, ReadingSession, ReadingStats, Series, StatsRange, User } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -56,8 +56,12 @@ export const api = {
 
   progress: (id: number) => request<Progress | null>('GET', `/books/${id}/progress`),
   setFinished: (id: number, finished: boolean) => request<Progress>('POST', `/books/${id}/finished`, { finished }),
+  hideContinueReading: (id: number) => request<Progress | null>('DELETE', `/books/${id}/continue-reading`),
+  showContinueReading: (id: number) => request<Progress | null>('POST', `/books/${id}/continue-reading`),
   resetProgress: (id: number) => request<null>('DELETE', `/books/${id}/progress`),
   sessions: (id: number) => request<ReadingSession[]>('GET', `/books/${id}/sessions`),
+  stats: (range: StatsRange) =>
+    request<ReadingStats>('GET', '/stats?' + new URLSearchParams({ range, tz: String(new Date().getTimezoneOffset()) })),
 
   notes: (id: number) => request<Note[]>('GET', `/books/${id}/notes`),
   createNote: (id: number, n: { body_md?: string; client_id?: string }) => request<Note>('POST', `/books/${id}/notes`, n),

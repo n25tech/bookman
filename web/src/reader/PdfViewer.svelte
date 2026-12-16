@@ -250,10 +250,17 @@
   }
 
   function find(again = false, previous = false) {
+    userScrolled = true;
     eventBus?.dispatch('find', {
       source: null, type: again ? 'again' : '', query, caseSensitive: false, entireWord: false,
       highlightAll: true, findPrevious: previous, matchDiacritics: false,
     });
+  }
+  function closeSearch() {
+    searchOpen = false;
+    query = '';
+    matches = null;
+    eventBus?.dispatch('findbarclose', { source: null });
   }
   export function openSearch() { searchOpen = true; setTimeout(() => document.getElementById('pdf-search')?.focus(), 0); }
 
@@ -443,13 +450,14 @@
       {#if searchOpen}
         <form class="search" onsubmit={(e) => { e.preventDefault(); find(true); }}>
           <input id="pdf-search" type="search" placeholder="Find in book" bind:value={query} oninput={() => find(false)}
-            onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); searchOpen = false; query = ''; find(false); } else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); find(true, true); } }} />
+            onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); closeSearch(); } else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); find(true, true); } }} />
           <button type="button" class="ghost icon" onclick={() => find(true, true)} aria-label="Previous match">↑</button>
           <button type="submit" class="ghost icon" aria-label="Next match">↓</button>
           {#if query && matches}<span class="faint small">{matches.total ? `${matches.current}/${matches.total}` : 'no matches'}</span>{/if}
+          <button type="button" class="ghost icon" onclick={closeSearch} aria-label="Close search">✕</button>
         </form>
       {:else}
-        <button class="ghost icon" onclick={openSearch} title="Find (Ctrl+F)" aria-label="Find">
+        <button class="ghost icon" onclick={openSearch} title="Find in book (/)" aria-label="Find in book">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
         </button>
       {/if}
@@ -494,8 +502,9 @@
   .stage { position: relative; flex: 1; min-height: 0; }
   .container { position: absolute; inset: 0; overflow: auto; outline: none; }
   :global(.pdfViewer) { --page-border: 4px solid transparent; --page-margin: 2px auto 6px; }
-  :global(.pdfViewer .page) { box-shadow: var(--shadow); }
+  :global(.pdfViewer .page) { box-sizing: content-box; box-shadow: var(--shadow); }
   :global(.pdfViewer .spread .page) { margin-inline: 4px; }
+  :global(.textLayer .markedContent .highlight.appended) { font-size: inherit; transform: none; }
   .pdf.dark-pages :global(.pdfViewer) { --page-bg-color: #171717; }
   .pdf.dark-pages :global(.pdfViewer .canvasWrapper) { filter: invert(0.91) hue-rotate(180deg); }
   .pdf.dark-pages :global(.textLayer .highlight) {

@@ -6,14 +6,17 @@ import (
 )
 
 type Progress struct {
-	BookID    int64   `json:"book_id"`
-	Page      int     `json:"page"`
-	Offset    float64 `json:"offset"`
-	Percent   float64 `json:"percent"`
-	Finished  bool    `json:"finished"`
-	ClientTS  int64   `json:"client_ts"`
-	Device    string  `json:"device"`
-	UpdatedAt int64   `json:"updated_at"`
+	BookID         int64   `json:"book_id"`
+	Page           int     `json:"page"`
+	Offset         float64 `json:"offset"`
+	Percent        float64 `json:"percent"`
+	Finished       bool    `json:"finished"`
+	ClientTS       int64   `json:"client_ts"`
+	Device         string  `json:"device"`
+	StartedAt      *int64  `json:"started_at"`
+	FinishedAt     *int64  `json:"finished_at"`
+	ContinueHidden bool    `json:"continue_hidden"`
+	UpdatedAt      int64   `json:"updated_at"`
 }
 
 type ReadingSession struct {
@@ -45,12 +48,14 @@ type Querier interface {
 
 // GetProgress reads one progress row; lock=true takes a row lock (inside a tx).
 func GetProgress(ctx context.Context, q Querier, userID, bookID int64, lock bool) (*Progress, error) {
-	query := `SELECT book_id, page, "offset", percent, finished, client_ts, device, updated_at FROM progress WHERE user_id = $1 AND book_id = $2`
+	query := `SELECT book_id, page, "offset", percent, finished, client_ts, device, started_at, finished_at, continue_hidden, updated_at FROM progress WHERE user_id = $1 AND book_id = $2`
 	if lock {
 		query += ` FOR UPDATE`
 	}
 	var p Progress
-	err := q.QueryRowContext(ctx, query, userID, bookID).Scan(&p.BookID, &p.Page, &p.Offset, &p.Percent, &p.Finished, &p.ClientTS, &p.Device, &p.UpdatedAt)
+	err := q.QueryRowContext(ctx, query, userID, bookID).Scan(
+		&p.BookID, &p.Page, &p.Offset, &p.Percent, &p.Finished, &p.ClientTS, &p.Device,
+		&p.StartedAt, &p.FinishedAt, &p.ContinueHidden, &p.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -63,14 +68,21 @@ func GetProgress(ctx context.Context, q Querier, userID, bookID int64, lock bool
 // PutProgress upserts a row, but only over an older client_ts (last write wins).
 func PutProgress(ctx context.Context, q Querier, userID int64, p Progress) error {
 	_, err := q.ExecContext(ctx, `
-		INSERT INTO progress (user_id, book_id, page, "offset", percent, finished, client_ts, device, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+		INSERT INTO progress (user_id, book_id, page, "offset", percent, finished, client_ts, device, started_at, finished_at, continue_hidden, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 		ON CONFLICT (user_id, book_id) DO UPDATE SET
 			page = EXCLUDED.page, "offset" = EXCLUDED."offset", percent = EXCLUDED.percent,
 			finished = EXCLUDED.finished, client_ts = EXCLUDED.client_ts, device = EXCLUDED.device,
+			started_at = LEAST(progress.started_at, EXCLUDED.started_at),
+			finished_at = CASE
+				WHEN NOT EXCLUDED.finished THEN NULL
+				WHEN progress.finished AND progress.finished_at IS NOT NULL THEN progress.finished_at
+				ELSE EXCLUDED.finished_at
+			END,
+			continue_hidden = FALSE,
 			updated_at = EXCLUDED.updated_at
 		WHERE progress.client_ts < EXCLUDED.client_ts`,
-		userID, p.BookID, p.Page, p.Offset, p.Percent, p.Finished, p.ClientTS, p.Device, p.UpdatedAt)
+		userID, p.BookID, p.Page, p.Offset, p.Percent, p.Finished, p.ClientTS, p.Device, p.StartedAt, p.FinishedAt, p.ContinueHidden, p.UpdatedAt)
 	return err
 }
 
@@ -79,11 +91,37 @@ func PutProgress(ctx context.Context, q Querier, userID int64, p Progress) error
 func (d *DB) SetFinished(ctx context.Context, userID, bookID int64, pageCount int, finished bool) (*Progress, error) {
 	now := Now()
 	page := max(pageCount, 1)
+	var finishedAt *int64
+	if finished {
+		finishedAt = &now
+	}
 	_, err := d.ExecContext(ctx, `
-		INSERT INTO progress (user_id, book_id, page, "offset", percent, finished, client_ts, device, updated_at)
-		VALUES ($1, $2, $3, CASE WHEN $4 THEN 1 ELSE 0 END, CASE WHEN $4 THEN 1 ELSE 0 END, $4, 0, '', $5)
-		ON CONFLICT (user_id, book_id) DO UPDATE SET finished = EXCLUDED.finished, updated_at = EXCLUDED.updated_at`,
-		userID, bookID, page, finished, now)
+		INSERT INTO progress (user_id, book_id, page, "offset", percent, finished, client_ts, device, started_at, finished_at, continue_hidden, updated_at)
+		VALUES ($1, $2, $3, CASE WHEN $4 THEN 1 ELSE 0 END, CASE WHEN $4 THEN 1 ELSE 0 END, $4, 0, '', $5, $6, FALSE, $5)
+		ON CONFLICT (user_id, book_id) DO UPDATE SET
+			finished = EXCLUDED.finished,
+			started_at = COALESCE(progress.started_at, EXCLUDED.started_at),
+			finished_at = CASE
+				WHEN NOT EXCLUDED.finished THEN NULL
+				WHEN progress.finished AND progress.finished_at IS NOT NULL THEN progress.finished_at
+				ELSE EXCLUDED.finished_at
+			END,
+			continue_hidden = CASE WHEN NOT EXCLUDED.finished THEN FALSE ELSE progress.continue_hidden END,
+			updated_at = EXCLUDED.updated_at`,
+		userID, bookID, page, finished, now, finishedAt)
+	if err != nil {
+		return nil, err
+	}
+	return GetProgress(ctx, d, userID, bookID, false)
+}
+
+// SetContinueHidden hides or restores a book on the "Continue reading" shelf
+// without discarding its saved reading position.
+func (d *DB) SetContinueHidden(ctx context.Context, userID, bookID int64, hidden bool) (*Progress, error) {
+	_, err := d.ExecContext(ctx, `
+		UPDATE progress SET continue_hidden = $3
+		WHERE user_id = $1 AND book_id = $2`,
+		userID, bookID, hidden)
 	if err != nil {
 		return nil, err
 	}

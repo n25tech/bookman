@@ -257,7 +257,7 @@ func (d *DB) coverETags(ctx context.Context, ids []int64) (map[int64]string, err
 const bookColumns = `b.id, b.library_id, b.series_id, COALESCE(s.name, ''), b.content_hash, b.path, b.format,
 	b.title, b.author, b.page_count, b.file_size, b.mtime, b.status, b.error_msg, b.added_at, b.updated_at,
 	c.etag,
-	p.page, p."offset", p.percent, p.finished, p.client_ts, p.device, p.updated_at`
+	p.page, p."offset", p.percent, p.finished, p.client_ts, p.device, p.started_at, p.finished_at, p.continue_hidden, p.updated_at`
 
 // bookFrom joins series, covers and the given user's progress ($1 = user id).
 const bookFrom = ` FROM books b
@@ -275,16 +275,37 @@ func scanBook(r scanner) (Book, error) {
 		finished        sql.NullBool
 		clientTS, upd   sql.NullInt64
 		device          sql.NullString
+		startedAt       sql.NullInt64
+		finishedAt      sql.NullInt64
+		continueHidden  sql.NullBool
 	)
 	err := r.Scan(&b.ID, &b.LibraryID, &b.SeriesID, &b.SeriesName, &b.ContentHash, &b.Path, &b.Format,
 		&b.Title, &b.Author, &b.PageCount, &b.FileSize, &b.Mtime, &b.Status, &b.ErrorMsg, &b.AddedAt, &b.UpdatedAt,
-		&b.CoverETag, &page, &offset, &percent, &finished, &clientTS, &device, &upd)
+		&b.CoverETag, &page, &offset, &percent, &finished, &clientTS, &device, &startedAt, &finishedAt, &continueHidden, &upd)
 	if err != nil {
 		return b, err
 	}
 	if page.Valid {
-		b.Progress = &Progress{BookID: b.ID, Page: int(page.Int64), Offset: offset.Float64, Percent: percent.Float64,
-			Finished: finished.Bool, ClientTS: clientTS.Int64, Device: device.String, UpdatedAt: upd.Int64}
+		p := &Progress{
+			BookID:         b.ID,
+			Page:           int(page.Int64),
+			Offset:         offset.Float64,
+			Percent:        percent.Float64,
+			Finished:       finished.Bool,
+			ClientTS:       clientTS.Int64,
+			Device:         device.String,
+			ContinueHidden: continueHidden.Bool,
+			UpdatedAt:      upd.Int64,
+		}
+		if startedAt.Valid {
+			v := startedAt.Int64
+			p.StartedAt = &v
+		}
+		if finishedAt.Valid {
+			v := finishedAt.Int64
+			p.FinishedAt = &v
+		}
+		b.Progress = p
 	}
 	return b, nil
 }
@@ -326,10 +347,10 @@ func (d *DB) SeriesBooks(ctx context.Context, userID, seriesID int64) ([]Book, e
 		WHERE b.series_id = $2 AND b.status <> 'missing'`, userID, seriesID)
 }
 
-// ContinueReading lists unfinished books with progress, in the given libraries.
+// ContinueReading lists unfinished, non-hidden books with progress, in the given libraries.
 func (d *DB) ContinueReading(ctx context.Context, userID int64, libraryIDs []int64, limit int) ([]Book, error) {
 	return d.queryBooks(ctx, `SELECT `+bookColumns+bookFrom+`
-		WHERE p.user_id IS NOT NULL AND NOT p.finished AND b.status = 'ok' AND b.library_id = ANY($3)
+		WHERE p.user_id IS NOT NULL AND NOT p.finished AND NOT p.continue_hidden AND b.status = 'ok' AND b.library_id = ANY($3)
 		ORDER BY p.updated_at DESC LIMIT $2`, userID, limit, libraryIDs)
 }
 

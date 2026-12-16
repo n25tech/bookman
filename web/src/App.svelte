@@ -6,6 +6,7 @@
   import { connection } from './lib/offline.svelte';
   import { notesSync, setNotesUser } from './lib/notes.svelte';
   import Settings from './pages/Settings.svelte';
+  import Stats from './pages/Stats.svelte';
   import { flushQueue } from './lib/progress';
   import Header from './components/Header.svelte';
   import Login from './pages/Login.svelte';
@@ -84,6 +85,8 @@
     {:else if router.match('/book/:id')}
       {@const p = router.match('/book/:id')!}
       {#key p.id}<BookDetail id={Number(p.id)} />{/key}
+    {:else if router.match('/stats')}
+      <Stats />
     {:else if router.match('/settings')}
       <Settings />
     {:else if router.match('/admin') && session.user.is_admin}

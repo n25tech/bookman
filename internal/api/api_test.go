@@ -309,10 +309,46 @@ func TestAPI(t *testing.T) {
 	if len(cont) != 0 {
 		t.Fatalf("finished book in continue reading: %+v", cont)
 	}
+	// Stats list the completed book with its start/finish timestamps and session time.
+	var st3m StatsResponse
+	if code := c.do("GET", "/api/stats?range=3m", nil, &st3m); code != 200 {
+		t.Fatalf("stats: %d", code)
+	}
+	if st3m.Summary.CompletedCount != 1 || len(st3m.Completed) != 1 || st3m.Completed[0].BookID != book.ID ||
+		st3m.Completed[0].StartedAt == nil || st3m.Completed[0].FinishedAt == nil || st3m.Completed[0].SessionCount != 2 {
+		t.Fatalf("unexpected stats after finish: %+v", st3m)
+	}
 	c.do("POST", "/api/books/"+bid+"/finished", map[string]bool{"finished": false}, &p)
+	if p.Finished || p.FinishedAt != nil {
+		t.Fatalf("unfinished should clear finished_at: %+v", p)
+	}
 	c.do("GET", "/api/continue-reading", nil, &cont)
 	if len(cont) != 1 || cont[0].ID != book.ID {
 		t.Fatalf("continue reading %+v", cont)
+	}
+	// Removing from continue reading hides it without losing progress; restoring or reading again brings it back.
+	if code := c.do("DELETE", "/api/books/"+bid+"/continue-reading", nil, &p); code != 200 || !p.ContinueHidden || p.Page != 4 {
+		t.Fatalf("hide continue reading: %d %+v", code, p)
+	}
+	c.do("GET", "/api/continue-reading", nil, &cont)
+	if len(cont) != 0 {
+		t.Fatalf("hidden book still in continue reading: %+v", cont)
+	}
+	if code := c.do("POST", "/api/books/"+bid+"/continue-reading", nil, &p); code != 200 || p.ContinueHidden {
+		t.Fatalf("show continue reading: %d %+v", code, p)
+	}
+	c.do("GET", "/api/continue-reading", nil, &cont)
+	if len(cont) != 1 || cont[0].ID != book.ID {
+		t.Fatalf("restored book missing from continue reading: %+v", cont)
+	}
+	c.do("DELETE", "/api/books/"+bid+"/continue-reading", nil, nil)
+	c.do("PUT", "/api/books/"+bid+"/progress", map[string]any{"page": 2, "offset": 0, "client_ts": now + 2000, "device": "B"}, &p)
+	if p.ContinueHidden {
+		t.Fatalf("new progress save should unhide continue reading: %+v", p)
+	}
+	c.do("GET", "/api/continue-reading", nil, &cont)
+	if len(cont) != 1 || cont[0].ID != book.ID {
+		t.Fatalf("book should return to continue reading after reading again: %+v", cont)
 	}
 
 	// Book notes: create, edit, soft delete, restore, offline idempotency, export.

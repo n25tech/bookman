@@ -35,6 +35,14 @@ func Compute(stored *db.Progress, in Input, bookID int64, pageCount int, now int
 	if offset > 1 {
 		offset = 1
 	}
+	ts := in.ClientTS
+	if ts <= 0 {
+		ts = now
+	}
+	startedAt := ts
+	if stored != nil && stored.StartedAt != nil && *stored.StartedAt < startedAt {
+		startedAt = *stored.StartedAt
+	}
 	p := db.Progress{
 		BookID:    bookID,
 		Page:      page,
@@ -42,6 +50,7 @@ func Compute(stored *db.Progress, in Input, bookID int64, pageCount int, now int
 		Percent:   math.Min(1, (float64(page-1)+offset)/float64(pc)),
 		ClientTS:  in.ClientTS,
 		Device:    in.Device,
+		StartedAt: &startedAt,
 		UpdatedAt: now,
 	}
 	switch {
@@ -51,6 +60,15 @@ func Compute(stored *db.Progress, in Input, bookID int64, pageCount int, now int
 		p.Finished = true
 	case stored != nil:
 		p.Finished = stored.Finished
+	}
+	if p.Finished {
+		if stored != nil && stored.Finished && stored.FinishedAt != nil {
+			v := *stored.FinishedAt
+			p.FinishedAt = &v
+		} else {
+			v := ts
+			p.FinishedAt = &v
+		}
 	}
 	return p, true
 }
