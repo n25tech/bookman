@@ -41,15 +41,22 @@ func TestComputeClampsAndFinishes(t *testing.T) {
 		t.Fatalf("lower clamp failed: %+v", got)
 	}
 	// A finished book stays finished when re-read, unless the client says otherwise.
-	stored := &db.Progress{Page: 20, Finished: true, ClientTS: 1}
-	got, _ = Compute(stored, Input{Page: 2, ClientTS: 2}, 1, 20, 0)
-	if !got.Finished {
-		t.Fatal("finished flag should be kept")
+	startTS := int64(100)
+	finTS := int64(500)
+	stored := &db.Progress{Page: 20, Finished: true, ClientTS: 500, StartedAt: &startTS, FinishedAt: &finTS}
+	got, _ = Compute(stored, Input{Page: 2, ClientTS: 600}, 1, 20, 700)
+	if !got.Finished || got.StartedAt == nil || *got.StartedAt != 100 || got.FinishedAt == nil || *got.FinishedAt != 500 {
+		t.Fatalf("finished flag and timestamps should be kept: %+v", got)
 	}
 	f := false
-	got, _ = Compute(stored, Input{Page: 2, ClientTS: 3, Finished: &f}, 1, 20, 0)
-	if got.Finished {
-		t.Fatal("explicit finished=false should win")
+	got, _ = Compute(stored, Input{Page: 2, ClientTS: 700, Finished: &f}, 1, 20, 800)
+	if got.Finished || got.FinishedAt != nil {
+		t.Fatalf("explicit finished=false should clear finished_at: %+v", got)
+	}
+	// Newly auto-finished book records started_at and finished_at.
+	got, _ = Compute(nil, Input{Page: 20, Offset: 0.95, ClientTS: 900}, 1, 20, 950)
+	if !got.Finished || got.StartedAt == nil || *got.StartedAt != 900 || got.FinishedAt == nil || *got.FinishedAt != 900 {
+		t.Fatalf("auto-finish should record timestamps: %+v", got)
 	}
 }
 

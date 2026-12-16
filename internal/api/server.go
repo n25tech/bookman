@@ -75,6 +75,8 @@ func (s *Server) Handler() http.Handler {
 	auth("POST /api/books/{id}/progress", s.putProgress) // sendBeacon always POSTs
 	auth("DELETE /api/books/{id}/progress", s.deleteProgress)
 	auth("POST /api/books/{id}/finished", s.finished)
+	auth("DELETE /api/books/{id}/continue-reading", s.hideContinueReading)
+	auth("POST /api/books/{id}/continue-reading", s.showContinueReading)
 	auth("GET /api/books/{id}/sessions", s.sessions)
 	auth("GET /api/books/{id}/notes", s.notes)
 	auth("POST /api/books/{id}/notes", s.createNote)
@@ -83,6 +85,7 @@ func (s *Server) Handler() http.Handler {
 	auth("DELETE /api/notes/{id}", s.deleteNote)
 	auth("GET /api/continue-reading", s.continueReading)
 	auth("GET /api/recently-added", s.recentlyAdded)
+	auth("GET /api/stats", s.stats)
 	admin("PATCH /api/books/{id}", s.updateBook)
 	admin("POST /api/admin/scan", s.adminScan)
 	admin("GET /api/admin/scan", s.adminScanStatus)

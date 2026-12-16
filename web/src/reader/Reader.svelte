@@ -31,6 +31,7 @@
   let focus = $state(false);
   let focusNote = $state<number | null>(null);
   let finished = $state(false);
+  let finishingBusy = $state(false);
   let viewer = $state<ViewerApi>();
   let sync: ProgressSync | null = null;
   let saveTimer: number | undefined;
@@ -133,8 +134,7 @@
     if (e.ctrlKey || e.metaKey) {
       if (book?.format === 'pdf') {
         const pdf = viewer as any;
-        if (e.key === 'f' || e.key === 'F') { e.preventDefault(); focus = false; setTimeout(() => pdf?.openSearch?.(), 0); }
-        else if (e.key === '=' || e.key === '+') { e.preventDefault(); pdf?.zoomIn?.(); }
+        if (e.key === '=' || e.key === '+') { e.preventDefault(); pdf?.zoomIn?.(); }
         else if (e.key === '-') { e.preventDefault(); pdf?.zoomOut?.(); }
         else if (e.key === '0') { e.preventDefault(); pdf?.setFit?.('page-fit'); }
         else if (e.key === '1') { e.preventDefault(); pdf?.setFit?.('page-actual'); }
@@ -156,6 +156,7 @@
       case ' ': e.preventDefault(); if (e.shiftKey) viewer?.pageUp(); else viewer?.pageDown(); break;
       case '+': case '=': if (book?.format === 'pdf') { e.preventDefault(); (viewer as any)?.zoomIn?.(); } break;
       case '-': if (book?.format === 'pdf') { e.preventDefault(); (viewer as any)?.zoomOut?.(); } break;
+      case '/': if (book?.format === 'pdf') { e.preventDefault(); focus = false; setTimeout(() => (viewer as any)?.openSearch?.(), 0); } break;
       case 'f': case 'F': e.preventDefault(); focus = !focus; break;
       case 'n': case 'N': e.preventDefault(); if (focus) { focus = false; setPanel(true); } else setPanel(!panelOpen); break;
       case 'Escape': if (focus) focus = false; else exit(); break;
@@ -165,6 +166,16 @@
   function exit() {
     sync?.saveNow();
     router.go(book ? `/library/${book.library_id}` : '/');
+  }
+
+  async function toggleFinished() {
+    if (!book || finishingBusy) return;
+    finishingBusy = true;
+    try {
+      const p = await api.setFinished(book.id, !finished);
+      finished = p.finished;
+    } catch (e: any) { alert(e.message); }
+    finishingBusy = false;
   }
 
   function jumpToPage(page: number) { viewer?.goTo(page, 0); }
@@ -179,6 +190,15 @@
       <a class="btn ghost" href={book ? `/book/${book.id}` : '/'} title="Back to the book (Esc: library)">← Back</a>
       <div class="title" title={book?.title}>{book?.title ?? ''}</div>
       <span class="spacer"></span>
+      <button
+        class="ghost"
+        class:done={finished}
+        onclick={toggleFinished}
+        disabled={finishingBusy || !book}
+        title={finished ? 'Marked as finished (click to mark unfinished)' : 'Mark this book as finished'}
+      >
+        {finished ? '✓ Finished' : '✓ Finish'}
+      </button>
       <button class="ghost icon" onclick={() => (focus = true)} title="Reading mode: hide toolbars (f)" aria-label="Reading mode">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
       </button>
@@ -239,6 +259,7 @@
   .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .spacer { flex: 1; }
   .top button.on { background: var(--accent-soft); }
+  .top button.done { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
   .body { flex: 1; min-height: 0; display: flex; position: relative; }
   .viewer { flex: 1; min-width: 0; position: relative; }
   .divider { width: 6px; cursor: col-resize; background: var(--border); flex: none; touch-action: none; }

@@ -14,6 +14,15 @@ export function dateTime(ms: number): string {
   return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+export function shortDate(ms: number): string {
+  return new Date(ms).toLocaleDateString(undefined, { dateStyle: 'medium' });
+}
+
+export function monthLabel(ym: string, withYear = false): string {
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString(undefined, withYear ? { month: 'short', year: 'numeric' } : { month: 'short' });
+}
+
 export function ago(ms: number): string {
   const s = Math.round((Date.now() - ms) / 1000);
   if (s < 60) return 'just now';
@@ -30,6 +39,22 @@ export function duration(ms: number): string {
   const m = Math.max(1, Math.round(ms / 60000));
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+export function readingTime(ms: number): string {
+  if (ms <= 0) return '—';
+  const m = Math.round(ms / 60000);
+  if (m < 1) return '< 1 min';
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem ? `${h} h ${rem} min` : `${h} h`;
+}
+
+export function daysSpan(startMs: number, endMs: number): string {
+  const days = Math.max(0, Math.round((endMs - startMs) / 86_400_000));
+  if (days === 0) return 'Same day';
+  return days === 1 ? '1 day' : `${days} days`;
 }
 
 const SMALL = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'in', 'of', 'on', 'or', 'the', 'to', 'vs']);

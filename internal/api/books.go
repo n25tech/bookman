@@ -405,6 +405,32 @@ func (s *Server) finished(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, p)
 }
 
+func (s *Server) hideContinueReading(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.loadBook(w, r)
+	if !ok {
+		return
+	}
+	p, err := s.DB.SetContinueHidden(r.Context(), userFrom(r).ID, b.ID, true)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) showContinueReading(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.loadBook(w, r)
+	if !ok {
+		return
+	}
+	p, err := s.DB.SetContinueHidden(r.Context(), userFrom(r).ID, b.ID, false)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
 func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 	b, ok := s.loadBook(w, r)
 	if !ok {

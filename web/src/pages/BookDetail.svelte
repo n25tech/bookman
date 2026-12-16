@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api } from '../lib/api';
-  import { bytes, dateTime, duration, percent, ago, humanize } from '../lib/format';
+  import { bytes, dateTime, duration, percent, ago, humanize, readingTime, shortDate } from '../lib/format';
   import { deviceLabel } from '../lib/device';
   import { clearLocalPosition } from '../lib/progress';
   import type { Book, Library, ReadingSession } from '../lib/types';
@@ -49,6 +49,14 @@
     try { book.progress = await api.setFinished(id, !book.progress?.finished); } catch (e: any) { alert(e.message); }
     busy = false;
   }
+  async function toggleContinueHidden() {
+    if (!book?.progress) return;
+    busy = true;
+    try {
+      book.progress = book.progress.continue_hidden ? await api.showContinueReading(id) : await api.hideContinueReading(id);
+    } catch (e: any) { alert(e.message); }
+    busy = false;
+  }
   async function reset() {
     if (!book || !confirm('Reset reading progress for this book?')) return;
     busy = true;
@@ -81,6 +89,13 @@
   }
 
   const p = $derived(book?.progress);
+  const totalReadingMs = $derived(sessions.reduce((sum, s) => sum + Math.max(0, s.ended_at - s.started_at), 0));
+  const startedAt = $derived.by(() => {
+    const times: number[] = [];
+    if (p?.started_at) times.push(p.started_at);
+    for (const s of sessions) times.push(s.started_at);
+    return times.length ? Math.min(...times) : null;
+  });
   // The folders the file is in, for the breadcrumbs.
   const folders = $derived.by(() => {
     const parts = (book?.rel_path ?? '').split('/').slice(0, -1);
@@ -136,6 +151,11 @@
             {p && !p.finished ? `Continue · page ${p.page}` : p?.finished ? 'Read again' : 'Read'}
           </a>
           <button onclick={toggleFinished} disabled={busy}>{p?.finished ? 'Mark unfinished' : 'Mark finished'}</button>
+          {#if p && !p.finished}
+            <button onclick={toggleContinueHidden} disabled={busy}>
+              {p.continue_hidden ? 'Show in continue reading' : 'Remove from continue reading'}
+            </button>
+          {/if}
           <button onclick={reset} disabled={busy || !p}>Reset progress</button>
           {#if offline.supported && book.status === 'ok'}
             <button onclick={toggleSaved} title={saved ? 'Remove the copy kept on this device' : 'Keep a copy on this device to read with the server down'}>
@@ -157,6 +177,9 @@
           <dt>Format</dt><dd>{book.format.toUpperCase()}</dd>
           <dt>Pages</dt><dd>{book.page_count}</dd>
           <dt>Size</dt><dd>{bytes(book.file_size)}</dd>
+          {#if startedAt}<dt>Started</dt><dd>{shortDate(startedAt)}</dd>{/if}
+          {#if p?.finished && p.finished_at}<dt>Completed</dt><dd>{shortDate(p.finished_at)}</dd>{/if}
+          {#if sessions.length}<dt>Time spent</dt><dd>{readingTime(totalReadingMs)} ({sessions.length} {sessions.length === 1 ? 'session' : 'sessions'})</dd>{/if}
           <dt>Notes</dt><dd>{noteCount}{#if noteCount} · <a href="/api/books/{book.id}/notes/export.md" download>Export Markdown</a>{/if}</dd>
           <dt>Added</dt><dd>{dateTime(book.added_at)}</dd>
           <dt>File</dt><dd class="path">{book.rel_path}</dd>
